@@ -1,0 +1,837 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1216">
+<title>ST3215 BLE Drive</title>
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --ink:#1b1f24; --mute:#5d6673; --line:#d9dde3;
+  --acc:#2563eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; --track:#e7eaee; --btn:#eef1f5;
+  --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0f1216; --panel:#171b21; --ink:#e6e9ee; --mute:#9aa4b2; --line:#2a3039;
+    --acc:#60a5fa; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; --track:#232933; --btn:#222831;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,Segoe UI,Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+header h1{font-size:17px;margin:0 8px 0 0;white-space:nowrap}
+button,select,input[type=number]{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+input[type=number]{width:6.5em}
+button{cursor:pointer;user-select:none;-webkit-user-select:none}
+button:hover{border-color:var(--acc)}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+button.stop{background:var(--bad);border-color:var(--bad);color:#fff;font-weight:700;letter-spacing:.5px}
+button.small{padding:3px 8px;font-size:12px}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+a{color:var(--acc)}
+.spacer{flex:1}
+.hint{color:var(--mute);font-size:12px}
+.mono{font-family:var(--mono)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mute);flex:none;display:inline-block}
+.dot.on{background:var(--ok)} .dot.busy{background:var(--warn)} .dot.off{background:var(--bad)}
+#conn{display:flex;align-items:center;gap:6px;font-size:13px}
+main{padding:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.card h2{font-size:15px;margin:0;display:flex;align-items:center;gap:8px}
+.card h2 .spacer{flex:1}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.banner{display:none;padding:8px 14px;font-size:13px}
+#nosupport{background:var(--bad);color:#fff}
+#simbar{background:var(--warn);color:#000}
+#faultbar{background:var(--bad);color:#fff;font-weight:600}
+/* drive */
+.tabs{display:flex;gap:0}
+.tabs button{border-radius:0}
+.tabs button:first-child{border-radius:6px 0 0 6px}
+.tabs button:last-child{border-radius:0 6px 6px 0;border-left:none}
+.drivearea{display:flex;justify-content:center;align-items:center;gap:18px;padding:6px 0;touch-action:none}
+.joy{width:min(240px,70vw);aspect-ratio:1;border-radius:50%;background:var(--track);position:relative;touch-action:none;flex:none;border:1px solid var(--line)}
+.joy .knob{width:28%;height:28%;border-radius:50%;background:var(--acc);position:absolute;left:36%;top:36%;pointer-events:none;opacity:.92;box-shadow:0 2px 8px #0005}
+.joy::before,.joy::after{content:"";position:absolute;background:var(--line)}
+.joy::before{left:50%;top:8%;bottom:8%;width:1px}
+.joy::after{top:50%;left:8%;right:8%;height:1px}
+.tank{display:flex;gap:40px;justify-content:center;touch-action:none}
+.tank label{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:var(--mute)}
+.tank input[type=range]{writing-mode:vertical-lr;direction:rtl;height:220px;width:56px;touch-action:none}
+.slider{display:grid;grid-template-columns:7.5em 1fr 4em;gap:8px;align-items:center}
+.slider input{width:100%}
+.slider .val{font-family:var(--mono);text-align:right}
+.wheelbars{display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;align-items:center;font:12px var(--mono)}
+.bar{height:14px;background:var(--track);border-radius:4px;position:relative;overflow:hidden}
+.bar::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--line)}
+.bar i{position:absolute;top:0;bottom:0;border-radius:3px}
+.bar i.cmd{background:var(--acc);opacity:.35}
+.bar i.meas{background:var(--acc);top:4px;bottom:4px}
+/* telemetry */
+.wheels{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.wheel{border:1px solid var(--line);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.wheel .top{display:flex;align-items:center;gap:6px;font-weight:600}
+.wheel .big{display:flex;gap:10px;align-items:baseline}
+.wheel .big span{font:600 22px var(--mono)}
+.wheel .big small{color:var(--mute);font-size:12px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:1px 8px;font-size:12px}
+.kv b{font-weight:400;color:var(--mute)}
+.kv span{font-family:var(--mono);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.warn{color:var(--warn)} .bad{color:var(--bad)} .ok{color:var(--ok)}
+.gone{opacity:.45}
+/* motors */
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:5px 4px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--mute);font-weight:500;font-size:12px}
+td.acts{display:flex;gap:4px;flex-wrap:wrap;white-space:normal}
+.role{display:inline-block;font-size:11px;padding:0 6px;border-radius:9px;background:var(--acc);color:#fff;margin-left:4px}
+.note{background:var(--track);border-radius:8px;padding:8px 10px;font-size:12.5px}
+.note ol{margin:4px 0 0 18px;padding:0}
+#garbled{display:none;background:var(--bad);color:#fff;border-radius:8px;padding:8px 10px;font-size:13px}
+/* settings */
+.form{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center}
+.form label{color:var(--mute);font-size:13px}
+/* log */
+#log{font:11.5px/1.35 var(--mono);height:220px;overflow:auto;background:var(--track);border-radius:6px;padding:6px;white-space:pre-wrap;word-break:break-all}
+details summary{cursor:pointer;color:var(--mute)}
+kbd{font:12px var(--mono);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9;max-width:90vw}
+#toast.show{opacity:.95}
+@media (max-width:480px){ main{padding:8px;gap:8px} .hidesm{display:none} }
+</style>
+</head>
+<body>
+<div class="banner" id="nosupport">This browser has no Web Bluetooth. Use Chrome or Edge on Windows / macOS / Android (on iPhone: the Bluefy app).</div>
+<div class="banner" id="simbar">Simulation (<code>?sim</code>): a fake robot, nothing goes over Bluetooth.</div>
+<header>
+  <h1>ST3215 BLE Drive</h1>
+  <button class="primary" id="btnConnect">Connect</button>
+  <button id="btnDisconnect" style="display:none">Disconnect</button>
+  <span id="conn"><span class="dot" id="connDot"></span><span id="connText">not connected</span></span>
+  <span class="spacer"></span>
+  <button class="stop" id="btnStop" title="Space">STOP</button>
+</header>
+<div class="banner" id="faultbar"></div>
+<main>
+
+<section class="card" id="driveCard">
+  <h2>Drive <span class="spacer"></span>
+    <span class="tabs"><button class="small on" data-mode="joy">Joystick</button><button class="small" data-mode="tank">Tank</button></span>
+  </h2>
+  <div class="drivearea" id="joyArea"><div class="joy" id="joy"><div class="knob" id="knob"></div></div></div>
+  <div class="drivearea" id="tankArea" style="display:none">
+    <div class="tank">
+      <label>Left<input type="range" id="tankL" min="-100" max="100" value="0"><span class="mono" id="tankLv">0</span></label>
+      <label>Right<input type="range" id="tankR" min="-100" max="100" value="0"><span class="mono" id="tankRv">0</span></label>
+    </div>
+  </div>
+  <div class="slider"><span>Speed limit</span><input type="range" id="speed" min="5" max="100" value="50"><span class="val" id="speedV">50 %</span></div>
+  <div class="slider" id="turnRow"><span>Turn rate</span><input type="range" id="turn" min="10" max="100" value="60"><span class="val" id="turnV">60 %</span></div>
+  <div class="wheelbars">
+    <span>L</span><div class="bar"><i class="cmd" id="barLc"></i><i class="meas" id="barLm"></i></div><span id="barLv">0</span>
+    <span>R</span><div class="bar"><i class="cmd" id="barRc"></i><i class="meas" id="barRm"></i></div><span id="barRv">0</span>
+  </div>
+  <div class="hint">Light bar: command, dark bar: measured wheel speed (rpm on the right).
+    <span class="hidesm">Keys: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows, <kbd>Space</kbd> stop. A gamepad's left stick works too.</span></div>
+  <div class="row">
+    <button id="btnTorque" title="Torque off lets the wheels turn freely (push the robot by hand)">Free wheels</button>
+    <label class="hint"><input type="checkbox" id="springBack" checked> tank sliders spring back</label>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Motors <span class="spacer"></span><span class="hint" id="clients"></span></h2>
+  <div class="wheels">
+    <div class="wheel gone" id="wL"></div>
+    <div class="wheel gone" id="wR"></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Motor IDs <span class="spacer"></span><button class="small" id="btnScan">Scan bus</button></h2>
+  <div class="form">
+    <label>Left wheel ID</label><div class="row"><input type="number" id="roleL" min="0" max="253"></div>
+    <label>Right wheel ID</label><div class="row"><input type="number" id="roleR" min="0" max="253"><button class="small" id="btnRoles">Apply</button></div>
+  </div>
+  <div id="garbled"></div>
+  <div id="scanInfo" class="hint">Scan the bus to read the IDs of the connected motors.</div>
+  <div style="overflow-x:auto"><table id="motorTable"><thead><tr><th>ID</th><th>V</th><th>°C</th><th>mode</th><th>fw</th><th>actions</th></tr></thead><tbody></tbody></table></div>
+  <div class="note"><b>New motors all come as ID 1.</b> Two motors on one ID garble each other, so:
+    <ol>
+      <li>Connect <b>only the right motor</b>, Scan, enter <b>2</b> in its "new ID" box and press <b>Write</b>.</li>
+      <li>Connect the left motor too and Scan again: you should see ID 1 and ID 2.</li>
+      <li><b>Wiggle</b> shows which motor is which. Set the roles with <b>→ L</b> / <b>→ R</b> (or the boxes above).</li>
+    </ol>
+    The ID is stored in the motor's EEPROM. The roles are stored in the ESP32.</div>
+</section>
+
+<section class="card">
+  <h2>Settings</h2>
+  <div class="form">
+    <label>Max speed</label><div class="row"><input type="number" id="cfgMax" min="50" max="4000" step="50"><span class="hint" id="cfgMaxRpm">steps/s</span></div>
+    <label>Acceleration</label><div class="row"><input type="number" id="cfgAcc" min="0" max="254"><span class="hint" id="cfgAccHint">×100 steps/s² (0 = instant)</span></div>
+    <label>Reverse left</label><div><input type="checkbox" id="cfgInvL"></div>
+    <label>Reverse right</label><div><input type="checkbox" id="cfgInvR"> <span class="hint">mirrored motors: usually one side</span></div>
+    <label>Command timeout</label><div class="row"><input type="number" id="cfgTimeout" min="150" max="5000" step="50"><span class="hint">ms, wheels stop without commands</span></div>
+    <label>Temperature limit</label><div class="row"><input type="number" id="cfgTemp" min="40" max="90"><span class="hint">°C, stops after 1 s over it</span></div>
+    <label>Wheel diameter</label><div class="row"><input type="number" id="wheelDia" min="10" max="1000"><span class="hint">mm (this browser only, for m/s)</span></div>
+  </div>
+  <div class="row"><button class="primary" id="btnSaveCfg">Save to robot</button><span class="hint" id="fwInfo"></span></div>
+</section>
+
+<section class="card">
+  <details id="logBox"><summary>Log</summary>
+    <div class="row" style="margin:8px 0"><label class="hint"><input type="checkbox" id="logTelem"> telemetry frames</label>
+      <span class="spacer"></span><button class="small" id="btnClearLog">Clear</button><button class="small" id="btnSaveLog">Save…</button></div>
+    <div id="log"></div>
+    <div class="hint" style="margin-top:6px">Can't find the robot? <a href="#" id="btnShowAll">Show all Bluetooth devices</a>. On Windows,
+      if it connects but finds no service, look at <code>chrome://bluetooth-internals</code>. One browser at a time: close other tabs connected to it.</div>
+  </details>
+</section>
+</main>
+<div id="toast"></div>
+
+<script>
+'use strict';
+/* ======================================================================
+ * Protocol (PROTOCOL.md, firmware src/protocol.h)
+ * ==================================================================== */
+const SVC = '7e3a0001-5d2f-4c11-9a3b-32150d1e0001';
+const RX  = '7e3a0002-5d2f-4c11-9a3b-32150d1e0001';   // write
+const TX  = '7e3a0003-5d2f-4c11-9a3b-32150d1e0001';   // notify
+const NAME_PREFIX = 'ST3215 Drive';
+const OP = {DRIVE:1, STOP:2, SCAN:3, SET_ID:4, SET_ROLES:5, SET_CFG:6, GET_CFG:7, TORQUE:8, WIGGLE:9};
+const EV = {TELEM:0x81, STATE:0x82, SCAN_DONE:0x83, MOTOR:0x84, CFG:0x85, RESULT:0x86};
+const OP_NAME = {4:'Write ID', 5:'Roles', 6:'Settings', 8:'Torque', 9:'Wiggle'};
+const RESULT_TEXT = ['OK', 'motor not responding', 'the new ID is already in use', 'EEPROM unlock failed',
+  'EEPROM lock failed (check the new ID)', 'verify failed', 'invalid values',
+  'two motors answer on this ID: connect only one of them'];
+const STATUS_BITS = [[1,'voltage'],[2,'sensor'],[4,'temperature'],[8,'current'],[16,'angle'],[32,'overload']];
+const MODES = ['position', 'velocity', 'PWM', 'step'];
+const STEPS_PER_REV = 4096;
+
+function enc(op, ...fields){            // fields: [type, value]
+  const size = fields.reduce((n, [t]) => n + (t === 'u8' ? 1 : 2), 1);
+  const dv = new DataView(new ArrayBuffer(size));
+  dv.setUint8(0, op);
+  let o = 1;
+  for (const [t, v] of fields){
+    if (t === 'u8'){ dv.setUint8(o, v); o += 1; }
+    else if (t === 'i16'){ dv.setInt16(o, v, true); o += 2; }
+    else { dv.setUint16(o, v, true); o += 2; }
+  }
+  return new Uint8Array(dv.buffer);
+}
+const frames = {
+  drive: (l, r) => enc(OP.DRIVE, ['i16', l], ['i16', r]),
+  stop: () => enc(OP.STOP),
+  scan: () => enc(OP.SCAN),
+  setId: (a, b) => enc(OP.SET_ID, ['u8', a], ['u8', b]),
+  roles: (l, r) => enc(OP.SET_ROLES, ['u8', l], ['u8', r]),
+  cfg: c => enc(OP.SET_CFG, ['u16', c.maxSpeed], ['u8', c.acc], ['u8', (c.invL ? 1 : 0) | (c.invR ? 2 : 0)],
+                ['u16', c.timeoutMs], ['u8', c.tempLimit]),
+  getCfg: () => enc(OP.GET_CFG),
+  torque: on => enc(OP.TORQUE, ['u8', on ? 1 : 0]),
+  wiggle: id => enc(OP.WIGGLE, ['u8', id]),
+};
+
+function decode(dv){
+  const op = dv.getUint8(0), u8 = i => dv.getUint8(i), u16 = i => dv.getUint16(i, true), i16 = i => dv.getInt16(i, true);
+  switch (op){
+    case EV.TELEM: if (dv.byteLength < 17) return null;
+      return {op, side:u8(1), present:!!(u8(2)&1), torque:!!(u8(2)&2), hot:!!(u8(2)&4), id:u8(3), volt:u8(4)/10,
+              temp:u8(5), speed:i16(6), load:i16(8)/10, current:u16(10), status:u8(12), pos:u16(13), errors:u16(15)};
+    case EV.STATE: if (dv.byteLength < 11) return null;
+      return {op, cmdL:i16(1), cmdR:i16(3), stale:!!(u8(5)&1), faulted:!!(u8(5)&2), busy:!!(u8(5)&4),
+              fault:u8(6), faultSide:u8(7), uptime:u16(8), clients:u8(10)};
+    case EV.SCAN_DONE:
+      return {op, found:u8(1), garbled:Array.from({length:u8(2)}, (_, i) => u8(3 + i))};
+    case EV.MOTOR:
+      return {op, id:u8(1), volt:u8(2)/10, temp:u8(3), mode:u8(4), torque:u8(5), fw:`${u8(6)}.${u8(7)}`, pos:u16(8), status:u8(10)};
+    case EV.CFG:
+      return {op, leftId:u8(1), rightId:u8(2), maxSpeed:u16(3), acc:u8(5), invL:!!(u8(6)&1), invR:!!(u8(6)&2),
+              timeoutMs:u16(7), tempLimit:u8(9), fw:`${u8(10)}.${u8(11)}.${u8(12)}`};
+    case EV.RESULT:
+      return {op, cmd:u8(1), code:u8(2), a:u8(3), b:u8(4)};
+  }
+  return {op, unknown:true};
+}
+
+/* ======================================================================
+ * Simulated robot (?sim): same frames as the firmware
+ * ==================================================================== */
+class SimRobot {
+  constructor(emit){
+    this.emit = emit;
+    this.cfg = {leftId:1, rightId:2, maxSpeed:2400, acc:50, invL:false, invR:true, timeoutMs:500, tempLimit:70};
+    this.motors = [{id:1, temp:27, speed:0, pos:0, torque:1}, {id:2, temp:29, speed:0, pos:2048, torque:1}];
+    this.cmd = [0, 0]; this.at = 0;
+    this.timer = setInterval(() => this.tick(), 100);
+  }
+  close(){ clearInterval(this.timer); }
+  frame(arr){ const u = Uint8Array.from(arr); setTimeout(() => this.emit(new DataView(u.buffer)), 5); }
+  motor(id){ return this.motors.find(m => m.id === id); }
+  write(b){
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength), op = b[0];
+    const res = (cmd, code, a = 0, c = 0) => this.frame([EV.RESULT, cmd, code, a, c]);
+    if (op === OP.DRIVE){ this.cmd = [dv.getInt16(1, true), dv.getInt16(3, true)]; this.at = Date.now(); }
+    else if (op === OP.STOP) this.cmd = [0, 0];
+    else if (op === OP.GET_CFG) this.sendCfg();
+    else if (op === OP.SCAN){
+      const ids = this.motors.map(m => m.id), dup = ids.filter((x, i) => ids.indexOf(x) !== i);
+      for (const m of this.motors) if (!dup.includes(m.id))
+        this.frame([EV.MOTOR, m.id, 121, m.temp, 1, m.torque, 3, 9, m.pos & 255, m.pos >> 8, 0]);
+      this.frame([EV.SCAN_DONE, this.motors.filter(m => !dup.includes(m.id)).length, dup.length, ...new Set(dup)]);
+    } else if (op === OP.SET_ID){
+      const [a, c] = [b[1], b[2]], m = this.motors.filter(x => x.id === a);
+      if (!m.length) return res(op, 1, a, c);
+      if (m.length > 1) return res(op, 7, a, c);
+      if (this.motor(c)) return res(op, 2, a, c);
+      m[0].id = c; res(op, 0, a, c);
+    } else if (op === OP.SET_ROLES){
+      if (b[1] === b[2]) return res(op, 6, b[1], b[2]);
+      this.cfg.leftId = b[1]; this.cfg.rightId = b[2]; this.sendCfg(); res(op, 0, b[1], b[2]);
+    } else if (op === OP.SET_CFG){
+      Object.assign(this.cfg, {maxSpeed:dv.getUint16(1, true), acc:b[3], invL:!!(b[4]&1), invR:!!(b[4]&2),
+        timeoutMs:dv.getUint16(5, true), tempLimit:b[7]});
+      this.sendCfg(); res(op, 0);
+    } else if (op === OP.TORQUE){ this.motors.forEach(m => m.torque = b[1]); res(op, 0, b[1]); }
+    else if (op === OP.WIGGLE) res(op, this.motor(b[1]) ? 0 : 1, b[1]);
+  }
+  sendCfg(){
+    const c = this.cfg;
+    this.frame([EV.CFG, c.leftId, c.rightId, c.maxSpeed & 255, c.maxSpeed >> 8, c.acc, (c.invL ? 1 : 0) | (c.invR ? 2 : 0),
+      c.timeoutMs & 255, c.timeoutMs >> 8, c.tempLimit, 1, 0, 0]);
+  }
+  tick(){
+    const fresh = Date.now() - this.at < this.cfg.timeoutMs, c = this.cfg;
+    const cmd = fresh ? this.cmd : [0, 0];
+    [c.leftId, c.rightId].forEach((id, side) => {
+      const m = this.motor(id), sign = (side ? c.invR : c.invL) ? -1 : 1;
+      const f = new DataView(new ArrayBuffer(17));
+      f.setUint8(0, EV.TELEM); f.setUint8(1, side); f.setUint8(3, id);
+      if (m){
+        const target = cmd[side] * c.maxSpeed / 1000 * sign, step = (c.acc || 254) * 100 * 0.1;
+        m.speed += Math.max(-step, Math.min(step, target - m.speed));
+        m.pos = ((m.pos + m.speed * 0.1) % 4096 + 4096) % 4096;
+        m.temp += (Math.abs(m.speed) > 500 ? 0.02 : -0.01); m.temp = Math.max(25, m.temp);
+        f.setUint8(2, 1 | (m.torque ? 2 : 0)); f.setUint8(4, 121 - Math.round(Math.abs(m.speed) / 600));
+        f.setUint8(5, Math.round(m.temp)); f.setInt16(6, Math.round(m.speed / 50) * 50 * sign, true);
+        f.setInt16(8, Math.round(m.speed / 30) * sign, true); f.setUint16(10, Math.round(Math.abs(m.speed) / 12), true);
+        f.setUint16(13, Math.round(m.pos), true);
+      }
+      this.emit(f);
+    });
+    const s = new DataView(new ArrayBuffer(11));
+    s.setUint8(0, EV.STATE); s.setInt16(1, cmd[0], true); s.setInt16(3, cmd[1], true);
+    s.setUint8(5, fresh ? 0 : 1); s.setUint16(8, Math.floor(performance.now() / 1000), true); s.setUint8(10, 1);
+    this.emit(s);
+  }
+}
+
+/* ======================================================================
+ * Link: Web Bluetooth (or the simulation)
+ * ==================================================================== */
+const $ = id => document.getElementById(id);
+const SIM = new URLSearchParams(location.search).has('sim');
+let device = null, rxChar = null, txChar = null, sim = null, linkUp = false, userDisconnect = false;
+const cmdQueue = []; let pendingDrive = null, writing = false;
+
+function hex(u8){ return Array.from(u8, b => b.toString(16).padStart(2, '0')).join(' '); }
+
+// One GATT operation at a time (Chrome throws otherwise). Commands are queued
+// in order; drive frames only keep the newest one.
+function queueCmd(bytes, urgent = false){
+  if (!linkUp) return false;
+  urgent ? cmdQueue.unshift(bytes) : cmdQueue.push(bytes);
+  pumpWrites();
+  return true;
+}
+function queueDrive(bytes){ if (linkUp){ pendingDrive = bytes; pumpWrites(); } }
+async function pumpWrites(){
+  if (writing) return;
+  writing = true;
+  try {
+    while (linkUp && (cmdQueue.length || pendingDrive)){
+      const isCmd = cmdQueue.length > 0;
+      const b = isCmd ? cmdQueue.shift() : pendingDrive;
+      if (!isCmd) pendingDrive = null;
+      if (isCmd || $('logTelem').checked) log('TX ' + hex(b), 'tx');
+      try {
+        if (sim) sim.write(b);
+        else if (isCmd) await rxChar.writeValueWithResponse(b);
+        else await rxChar.writeValueWithoutResponse(b);
+      } catch (e){ log('write failed: ' + e.message, 'err'); }
+    }
+  } finally { writing = false; }
+}
+
+async function connect(showAll = false){
+  if (SIM){ startSim(); return; }
+  if (!navigator.bluetooth) return toast('No Web Bluetooth in this browser');
+  try {
+    device = await navigator.bluetooth.requestDevice(showAll
+      ? {acceptAllDevices:true, optionalServices:[SVC]}
+      : {filters:[{namePrefix:NAME_PREFIX}, {services:[SVC]}], optionalServices:[SVC]});
+  } catch (e){ if (e.name !== 'NotFoundError') log('chooser: ' + e.message, 'err'); return; }
+  device.addEventListener('gattserverdisconnected', onDisconnected);
+  userDisconnect = false;
+  await attach();
+}
+
+async function attach(){
+  setConn('busy', 'connecting to ' + (device.name || 'device') + '…');
+  try {
+    const server = await device.gatt.connect();
+    let svc = null;
+    // The OS service cache sometimes fills in late: retry a few times.
+    for (let i = 0; i < 4 && !svc; i++){
+      try { svc = await server.getPrimaryService(SVC); }
+      catch (e){ if (i === 3) throw e; await sleep(700); }
+    }
+    for (const s of await server.getPrimaryServices().catch(() => [])){
+      log('service ' + s.uuid);
+      for (const c of await s.getCharacteristics().catch(() => []))
+        log('  char ' + c.uuid + ' [' + Object.entries(c.properties).filter(([, v]) => v).map(([k]) => k).join(',') + ']');
+    }
+    rxChar = await svc.getCharacteristic(RX);
+    txChar = await svc.getCharacteristic(TX);
+    txChar.addEventListener('characteristicvaluechanged', e => onFrame(e.target.value));
+    await txChar.startNotifications();
+    linkUp = true;
+    setConn('on', device.name || 'connected');
+    log('connected to ' + device.name);
+    queueCmd(frames.getCfg());
+    queueCmd(frames.scan());
+  } catch (e){
+    log('connect failed: ' + e.message, 'err');
+    setConn('off', 'connect failed');
+    toast('Connect failed: ' + e.message);
+    try { device.gatt.disconnect(); } catch {}
+  }
+}
+
+function startSim(){
+  sim = new SimRobot(dv => onFrame(dv));
+  linkUp = true;
+  setConn('on', 'ST3215 Drive SIM');
+  queueCmd(frames.getCfg());
+  queueCmd(frames.scan());
+}
+
+async function disconnect(){
+  userDisconnect = true;
+  if (linkUp){ for (let i = 0; i < 3; i++) queueCmd(frames.stop()); await sleep(150); }
+  if (sim){ sim.close(); sim = null; linkUp = false; onLinkDown(); setConn('', 'not connected'); return; }
+  if (device && device.gatt.connected) device.gatt.disconnect();
+}
+
+async function onDisconnected(){
+  onLinkDown();
+  if (userDisconnect){ setConn('', 'not connected'); log('disconnected'); return; }
+  log('link lost, reconnecting…', 'err');
+  for (let i = 0; i < 3 && !userDisconnect; i++){
+    await sleep(1000);
+    if (userDisconnect) break;
+    await attach();
+    if (linkUp) return;
+  }
+  setConn('off', 'link lost');
+}
+
+function onLinkDown(){
+  linkUp = false; rxChar = txChar = null; cmdQueue.length = 0; pendingDrive = null;
+  telem = [null, null]; renderWheels(); $('faultbar').style.display = 'none';
+}
+
+function setConn(cls, text){
+  $('connDot').className = 'dot ' + cls;
+  $('connText').textContent = text;
+  const on = cls === 'on';
+  $('btnConnect').style.display = on ? 'none' : '';
+  $('btnDisconnect').style.display = on ? '' : 'none';
+}
+
+/* ======================================================================
+ * Incoming frames
+ * ==================================================================== */
+let telem = [null, null], state = null, cfg = null, scanList = [], scanning = false;
+
+function onFrame(dv){
+  const f = decode(dv);
+  if (!f) return;
+  const raw = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+  if ((f.op !== EV.TELEM && f.op !== EV.STATE) || $('logTelem').checked) log('RX ' + hex(raw), 'rx');
+  switch (f.op){
+    case EV.TELEM: telem[f.side] = f; renderWheels(); break;
+    case EV.STATE: state = f; renderState(); break;
+    case EV.CFG: cfg = f; renderCfg(); renderScan(); break;
+    case EV.MOTOR:
+      if (!scanning){ scanList = []; scanning = true; }
+      scanList.push(f); break;
+    case EV.SCAN_DONE:
+      if (!scanning) scanList = [];
+      scanning = false;
+      $('btnScan').disabled = false;
+      renderScan(f.garbled);
+      break;
+    case EV.RESULT: onResult(f); break;
+  }
+}
+
+function onResult(r){
+  const name = OP_NAME[r.cmd] || ('op ' + r.cmd);
+  const ok = r.code === 0;
+  let msg = ok ? name + ': done' : name + ' failed: ' + (RESULT_TEXT[r.code] || 'code ' + r.code);
+  if (r.cmd === OP.SET_ID) msg = ok ? `ID ${r.a} → ${r.b} written` : `ID ${r.a} → ${r.b}: ${RESULT_TEXT[r.code] || r.code}`;
+  if (r.cmd === OP.WIGGLE && ok) msg = `ID ${r.a} wiggled`;
+  if (r.cmd === OP.TORQUE) msg = r.a ? 'Wheels hold (torque on)' : 'Wheels free (torque off)';
+  if (r.cmd === OP.SET_ID && ok && cfg && (r.a === cfg.leftId || r.a === cfg.rightId))
+    msg += `. The ${r.a === cfg.leftId ? 'left' : 'right'} wheel is still ID ${r.a}: set the roles if this motor should keep it.`;
+  log(msg, ok ? '' : 'err');
+  toast(msg);
+  if (r.cmd === OP.SET_ID && ok) startScan();
+}
+
+/* ======================================================================
+ * Rendering
+ * ==================================================================== */
+const rpm = sps => sps * 60 / STEPS_PER_REV;
+function wheelMs(sps){
+  const d = +$('wheelDia').value;
+  return d > 0 ? sps / STEPS_PER_REV * Math.PI * d / 1000 : null;
+}
+function statusText(s){
+  const t = STATUS_BITS.filter(([b]) => s & b).map(([, n]) => n);
+  return t.length ? t.join(', ') : 'OK';
+}
+
+function renderWheels(){
+  ['L', 'R'].forEach((side, i) => {
+    const t = telem[i], el = $('w' + side), roleId = cfg ? (i ? cfg.rightId : cfg.leftId) : '?';
+    const name = i ? 'Right' : 'Left';
+    if (!t || !t.present){
+      el.className = 'wheel gone';
+      el.innerHTML = `<div class="top"><span class="dot ${t ? 'off' : ''}"></span>${name}<span class="spacer"></span><span class="hint">ID ${t ? t.id : roleId}</span></div>
+        <div class="hint">${!linkUp ? 'not connected' : t ? 'motor not answering: check the cable, its ID and the DC power' : '…'}</div>`;
+      setBar(side, null);
+      return;
+    }
+    const lim = cfg ? cfg.tempLimit : 70;
+    const tc = t.temp >= lim ? 'bad' : t.temp >= lim - 10 ? 'warn' : '';
+    const vc = t.volt < 6 ? 'bad' : '';
+    const ms = wheelMs(t.speed);
+    el.className = 'wheel';
+    el.innerHTML = `<div class="top"><span class="dot on"></span>${name}<span class="spacer"></span><span class="hint">ID ${t.id}${t.torque ? '' : ' · free'}</span></div>
+      <div class="big"><span class="${vc}">${t.volt.toFixed(1)}</span><small>V</small><span class="${tc}">${t.temp}</span><small>°C</small></div>
+      <div class="kv">
+        <b>speed</b><span>${rpm(t.speed).toFixed(1)} rpm${ms !== null ? ' · ' + ms.toFixed(2) + ' m/s' : ''}</span>
+        <b>load</b><span>${t.load.toFixed(1)} %</span>
+        <b>current</b><span>${t.current} mA</span>
+        <b>position</b><span>${t.pos}</span>
+        <b>status</b><span class="${t.status ? 'bad' : 'ok'}">${statusText(t.status)}</span>
+        <b>read errors</b><span>${t.errors}</span>
+      </div>`;
+    setBar(side, t.speed);
+  });
+}
+
+function setBar(side, measured){
+  const max = cfg ? cfg.maxSpeed : 2400;
+  const place = (el, frac) => {
+    frac = Math.max(-1, Math.min(1, frac));
+    el.style.left = (frac < 0 ? 50 + frac * 50 : 50) + '%';
+    el.style.width = Math.abs(frac) * 50 + '%';
+  };
+  const m = $('bar' + side + 'm');
+  if (measured === null){ m.style.width = '0'; $('bar' + side + 'v').textContent = '–'; return; }
+  place(m, measured / max);
+  $('bar' + side + 'v').textContent = rpm(measured).toFixed(0).padStart(3);
+}
+
+function renderState(){
+  const s = state;
+  $('clients').textContent = s.clients > 1 ? `${s.clients} devices connected!` : '';
+  const fb = $('faultbar');
+  if (s.faulted){
+    const side = s.faultSide ? 'Right' : 'Left';
+    fb.textContent = s.fault === 1
+      ? `${side} motor overheated (over ${cfg ? cfg.tempLimit : '?'} °C). Release the controls; driving resumes once it cools down.`
+      : `${side} motor stopped answering while driving. Release the controls to continue.`;
+    fb.style.display = 'block';
+  } else fb.style.display = 'none';
+  // Commanded speed bars, as the robot applies them.
+  const max = 1000;
+  ['L', 'R'].forEach((side, i) => {
+    const v = i ? s.cmdR : s.cmdL, el = $('bar' + side + 'c');
+    const frac = Math.max(-1, Math.min(1, v / max));
+    el.style.left = (frac < 0 ? 50 + frac * 50 : 50) + '%';
+    el.style.width = Math.abs(frac) * 50 + '%';
+  });
+  const anyTorque = telem.some(t => t && t.present && t.torque);
+  $('btnTorque').textContent = anyTorque ? 'Free wheels' : 'Hold wheels';
+  $('btnTorque').classList.toggle('on', !anyTorque && telem.some(t => t && t.present));
+}
+
+function renderCfg(){
+  const c = cfg;
+  $('roleL').value = c.leftId; $('roleR').value = c.rightId;
+  $('cfgMax').value = c.maxSpeed; $('cfgAcc').value = c.acc;
+  $('cfgInvL').checked = c.invL; $('cfgInvR').checked = c.invR;
+  $('cfgTimeout').value = c.timeoutMs; $('cfgTemp').value = c.tempLimit;
+  $('fwInfo').textContent = 'firmware ' + c.fw;
+  updateCfgHints();
+}
+function updateCfgHints(){
+  const max = +$('cfgMax').value, acc = +$('cfgAcc').value;
+  const ms = wheelMs(max);
+  $('cfgMaxRpm').textContent = `steps/s = ${rpm(max).toFixed(0)} rpm` + (ms !== null ? ` = ${ms.toFixed(2)} m/s` : '');
+  $('cfgAccHint').textContent = acc ? `×100 steps/s²: 0 → max in ${(max / (acc * 100)).toFixed(2)} s` : '0 = no ramp (jerky)';
+}
+
+function renderScan(garbled){
+  const tb = $('motorTable').tBodies[0];
+  tb.innerHTML = '';
+  if (garbled !== undefined){
+    const g = $('garbled');
+    g.style.display = garbled.length ? 'block' : 'none';
+    g.textContent = garbled.length ? `Garbled replies on ID ${garbled.join(', ')}: two motors share this ID. Connect only one of them and give it another ID.` : '';
+    $('scanInfo').textContent = scanList.length ? `${scanList.length} motor(s) on the bus.` :
+      garbled.length ? '' : 'No motor answered. Check the cables and the servo power (DC jack): USB alone does not power the motors.';
+  }
+  for (const m of scanList){
+    const isL = cfg && m.id === cfg.leftId, isR = cfg && m.id === cfg.rightId;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td class="mono">${m.id}${isL ? '<span class="role">L</span>' : ''}${isR ? '<span class="role">R</span>' : ''}</td>
+      <td>${m.volt.toFixed(1)}</td><td>${m.temp}</td><td>${MODES[m.mode] || m.mode}</td><td>${m.fw}</td>
+      <td class="acts"><button class="small" data-act="wiggle">Wiggle</button>
+        <button class="small" data-act="L" ${isL ? 'disabled' : ''}>→ L</button><button class="small" data-act="R" ${isR ? 'disabled' : ''}>→ R</button>
+        <input type="number" min="0" max="253" placeholder="new ID" style="width:5.5em;padding:3px 6px"><button class="small" data-act="write">Write</button></td>`;
+    tr.querySelector('[data-act=wiggle]').onclick = () => queueCmd(frames.wiggle(m.id));
+    tr.querySelector('[data-act=L]').onclick = () => setRole(0, m.id);
+    tr.querySelector('[data-act=R]').onclick = () => setRole(1, m.id);
+    tr.querySelector('[data-act=write]').onclick = () => {
+      const v = tr.querySelector('input').value;
+      const n = parseInt(v, 10);
+      if (v === '' || !(n >= 0 && n <= 253)) return toast('New ID: 0-253');
+      if (n === m.id) return toast('Same ID');
+      if (!confirm(`Write ID ${n} to motor ID ${m.id}? (stored in the motor's EEPROM)`)) return;
+      queueCmd(frames.setId(m.id, n));
+    };
+    tb.appendChild(tr);
+  }
+}
+
+function setRole(side, id){
+  if (!cfg) return;
+  let l = cfg.leftId, r = cfg.rightId;
+  if (side === 0){ if (r === id) r = l; l = id; } else { if (l === id) l = r; r = id; }   // swap on conflict
+  queueCmd(frames.roles(l, r));
+}
+
+function startScan(){
+  if (!queueCmd(frames.scan())) return toast('Not connected');
+  scanning = false; scanList = [];
+  $('btnScan').disabled = true;
+  $('scanInfo').textContent = 'Scanning IDs 0-253…';
+  setTimeout(() => { $('btnScan').disabled = false; }, 4000);
+}
+
+/* ======================================================================
+ * Driving: joystick / tank sliders / keys / gamepad -> left & right
+ * ==================================================================== */
+const input = {joy:{x:0, y:0}, tank:{l:0, r:0}, keys:new Set(), pad:null};
+let mode = 'joy', zeroBurst = 0;
+
+function mix(x, y){
+  const turn = +$('turn').value / 100;
+  let l = y + x * turn, r = y - x * turn;
+  const m = Math.max(1, Math.abs(l), Math.abs(r));
+  return [l / m, r / m];
+}
+
+function currentCommand(){
+  const lim = +$('speed').value / 100;
+  let l = 0, r = 0;
+  const k = input.keys;
+  const kx = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0);
+  const ky = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0);
+  if (kx || ky) [l, r] = mix(kx, ky);
+  else if (input.pad) [l, r] = mix(input.pad.x, input.pad.y);
+  else if (mode === 'joy') [l, r] = mix(input.joy.x, input.joy.y);
+  else [l, r] = [input.tank.l, input.tank.r];
+  return [Math.round(l * lim * 1000), Math.round(r * lim * 1000)];
+}
+
+function readGamepad(){
+  input.pad = null;
+  for (const gp of navigator.getGamepads ? navigator.getGamepads() : []){
+    if (!gp) continue;
+    const dz = v => Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88;
+    const x = dz(gp.axes[0] || 0), y = -dz(gp.axes[1] || 0);
+    if (x || y){ input.pad = {x, y}; return; }
+  }
+}
+
+// 20 Hz while moving; at rest a few zero frames, then quiet. The robot stops
+// by itself if frames stop arriving (Settings: command timeout).
+setInterval(() => {
+  readGamepad();
+  const [l, r] = currentCommand();
+  if (l || r){ zeroBurst = 3; queueDrive(frames.drive(l, r)); }
+  else if (zeroBurst > 0){ zeroBurst--; queueDrive(frames.drive(0, 0)); }
+}, 50);
+
+function stopAll(){
+  input.joy = {x:0, y:0}; input.keys.clear();
+  setTank(0, 0); placeKnob(0, 0);
+  pendingDrive = null; zeroBurst = 0;
+  queueCmd(frames.stop(), true);
+}
+
+// joystick
+const joy = $('joy'), knob = $('knob');
+function placeKnob(x, y){
+  knob.style.left = (36 + x * 36) + '%';
+  knob.style.top = (36 - y * 36) + '%';
+}
+function joyMove(e){
+  const r = joy.getBoundingClientRect(), rad = r.width / 2;
+  let x = (e.clientX - r.left - rad) / (rad * 0.85), y = -(e.clientY - r.top - rad) / (rad * 0.85);
+  const m = Math.hypot(x, y);
+  if (m > 1){ x /= m; y /= m; }
+  input.joy = {x, y};
+  placeKnob(x, y);
+}
+joy.addEventListener('pointerdown', e => { joy.setPointerCapture(e.pointerId); joyMove(e); });
+joy.addEventListener('pointermove', e => { if (joy.hasPointerCapture(e.pointerId)) joyMove(e); });
+const joyRelease = () => { input.joy = {x:0, y:0}; placeKnob(0, 0); };
+joy.addEventListener('pointerup', joyRelease);
+joy.addEventListener('pointercancel', joyRelease);
+joy.addEventListener('lostpointercapture', joyRelease);
+
+// tank sliders
+function setTank(l, r){
+  input.tank = {l, r};
+  $('tankL').value = l * 100; $('tankR').value = r * 100;
+  $('tankLv').textContent = Math.round(l * 100); $('tankRv').textContent = Math.round(r * 100);
+}
+for (const id of ['tankL', 'tankR']){
+  const el = $(id);
+  el.addEventListener('input', () => setTank(+$('tankL').value / 100, +$('tankR').value / 100));
+  const release = () => { if ($('springBack').checked){ el.value = 0; el.dispatchEvent(new Event('input')); } };
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
+  el.addEventListener('touchend', release);
+}
+
+// mode tabs
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  mode = b.dataset.mode;
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  $('joyArea').style.display = mode === 'joy' ? '' : 'none';
+  $('tankArea').style.display = mode === 'tank' ? '' : 'none';
+  $('turnRow').style.display = mode === 'joy' ? '' : 'none';
+  joyRelease(); setTank(0, 0);
+  save();
+});
+
+// keys
+const DRIVE_KEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'];
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
+  const k = e.key.toLowerCase();
+  if (k === ' '){ e.preventDefault(); stopAll(); return; }
+  if (DRIVE_KEYS.includes(k)){ e.preventDefault(); input.keys.add(k); }
+});
+addEventListener('keyup', e => input.keys.delete(e.key.toLowerCase()));
+// Dead-man: losing focus or hiding the page stops the robot.
+addEventListener('blur', () => { input.keys.clear(); joyRelease(); if ($('springBack').checked) setTank(0, 0); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopAll(); });
+addEventListener('pagehide', () => { if (linkUp) stopAll(); });
+
+/* ======================================================================
+ * Buttons, settings, log
+ * ==================================================================== */
+$('btnConnect').onclick = () => connect(false);
+$('btnShowAll').onclick = e => { e.preventDefault(); connect(true); };
+$('btnDisconnect').onclick = disconnect;
+$('btnStop').onclick = stopAll;
+$('btnScan').onclick = startScan;
+$('btnTorque').onclick = () => {
+  const anyTorque = telem.some(t => t && t.present && t.torque);
+  if (!queueCmd(frames.torque(!anyTorque))) toast('Not connected');
+};
+$('btnRoles').onclick = () => {
+  const l = parseInt($('roleL').value, 10), r = parseInt($('roleR').value, 10);
+  if (!(l >= 0 && l <= 253 && r >= 0 && r <= 253) || l === r) return toast('Two different IDs, 0-253');
+  if (!queueCmd(frames.roles(l, r))) toast('Not connected');
+};
+$('btnSaveCfg').onclick = () => {
+  const c = {maxSpeed:+$('cfgMax').value, acc:+$('cfgAcc').value, invL:$('cfgInvL').checked, invR:$('cfgInvR').checked,
+             timeoutMs:+$('cfgTimeout').value, tempLimit:+$('cfgTemp').value};
+  if (!(c.maxSpeed >= 50 && c.maxSpeed <= 4000)) return toast('Max speed: 50-4000 steps/s');
+  if (!(c.acc >= 0 && c.acc <= 254)) return toast('Acceleration: 0-254');
+  if (!(c.timeoutMs >= 150 && c.timeoutMs <= 5000)) return toast('Timeout: 150-5000 ms');
+  if (!(c.tempLimit >= 40 && c.tempLimit <= 90)) return toast('Temperature limit: 40-90 °C');
+  if (!queueCmd(frames.cfg(c))) toast('Not connected');
+};
+['cfgMax', 'cfgAcc', 'wheelDia'].forEach(id => $(id).addEventListener('input', () => { updateCfgHints(); save(); }));
+$('speed').oninput = () => { $('speedV').textContent = $('speed').value + ' %'; save(); };
+$('turn').oninput = () => { $('turnV').textContent = $('turn').value + ' %'; save(); };
+$('springBack').onchange = save;
+
+const logLines = [];
+function log(msg, cls = ''){
+  const t = new Date().toISOString().slice(11, 23);
+  logLines.push(t + ' ' + msg);
+  if (logLines.length > 2000) logLines.splice(0, 500);
+  const el = $('log'), div = document.createElement('div');
+  div.textContent = t + ' ' + msg;
+  if (cls === 'err') div.className = 'bad';
+  el.appendChild(div);
+  while (el.childElementCount > 400) el.firstChild.remove();
+  el.scrollTop = el.scrollHeight;
+}
+$('btnClearLog').onclick = () => { logLines.length = 0; $('log').textContent = ''; };
+$('btnSaveLog').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([logLines.join('\n')], {type:'text/plain'}));
+  a.download = 'st3215_ble_drive_' + new Date().toISOString().replace(/[:.]/g, '-') + '.log';
+  a.click();
+};
+
+let toastTimer;
+function toast(msg){
+  const t = $('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2000 + msg.length * 40);
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const STORE = 'st3215_ble_drive';
+function save(){
+  localStorage.setItem(STORE, JSON.stringify({speed:+$('speed').value, turn:+$('turn').value, mode,
+    spring:$('springBack').checked, wheelDia:$('wheelDia').value}));
+}
+function load(){
+  let s = {};
+  try { s = JSON.parse(localStorage.getItem(STORE)) || {}; } catch {}
+  if (s.speed) $('speed').value = s.speed;
+  if (s.turn) $('turn').value = s.turn;
+  if (s.spring === false) $('springBack').checked = false;
+  $('wheelDia').value = s.wheelDia || '';
+  $('speedV').textContent = $('speed').value + ' %';
+  $('turnV').textContent = $('turn').value + ' %';
+  if (s.mode === 'tank') document.querySelector('.tabs button[data-mode=tank]').click();
+}
+
+load();
+renderWheels();
+if (SIM) $('simbar').style.display = 'block';
+else if (!navigator.bluetooth) $('nosupport').style.display = 'block';
+</script>
+</body>
+</html>
